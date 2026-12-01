@@ -215,6 +215,8 @@ const ev = id => events().find(e => e.id === id);
 const upd = (id, patch) => { const m = S.mine.find(e => e.id === id); if (m) Object.assign(m, patch); else S.ev[id] = {...(S.ev[id] || {}), ...patch}; };
 const allGroups = () => GROUPS.concat(S.myGroups);
 const isSaved = id => S.u && S.u.saved.includes(id);
+const ticketFor = eventId => (S.u?.tickets || []).find(ticket=>ticket.eventId===eventId) || null;
+const openTicket = eventId => { const reservation=ticketFor(eventId), event=ev(eventId); if(!reservation||!event)return; sheet(`<div style="text-align:center"><h2 class="h2">seu ingresso</h2><p class="mute">${esc(event.t)} · ${reservation.quantity}×</p></div><div class="voucher"><span class="sm">código da reserva</span><b>${esc(reservation.code)}</b><span class="sm mute">${dFull(event.date)} · ${esc(event.h)}</span></div><button class="btn" type="button" data-act="closeR" style="margin-top:14px">fechar ingresso</button>`); };
 const checkedIn = id => S.u && S.u.checkins.some(c => c.ev === id);
 
 /* ---------- roteamento ---------- */
@@ -281,17 +283,25 @@ function renderNav() {
 }
 let tt;
 function toast(msg, icon = 'check', sub = '') { const t = $('#toast'); t.innerHTML = `<span class="ti">${ic(icon, 20, 2.4)}</span><span><b>${esc(msg)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>`; t.classList.remove('show'); void t.offsetWidth; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2800); }
-let cfmT, cfmFocus;
+let cfmFocus, lastFocus;
+const dialogFocusables = dialog => [...dialog.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(el=>el.getClientRects().length && !el.closest('[hidden]'));
+const canRestoreFocus = el => el instanceof HTMLElement && el !== document.body && el !== document.documentElement && el.isConnected && !el.disabled && !el.closest('[inert]');
+function restoreDialogFocus(trigger) { if(canRestoreFocus(trigger)){trigger.focus({preventScroll:true});return;} if(trigger?.dataset?.id && trigger?.dataset?.act){const selector=`[data-id="${CSS.escape(trigger.dataset.id)}"][data-act="${CSS.escape(trigger.dataset.act)}"]`;const replacement=document.querySelector(selector);if(canRestoreFocus(replacement)){replacement.focus({preventScroll:true});return;}} $('#view')?.focus({preventScroll:true}); }
 function confirmBox(title, msg = '', btn = 'OK') {
   const c = $('#cfm'); cfmFocus = document.activeElement;
-  c.innerHTML = `<div class="box"><svg class="ok" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"/><path d="M25 41l10 10 20-22"/></svg><h2 id="cfmT">${esc(title)}</h2>${msg ? `<p>${esc(msg)}</p>` : '<p></p>'}<button class="btn" type="button" data-act="cfmClose">${esc(btn)}</button><div class="tbar"><i></i></div></div>`;
-  c.classList.add('open'); c.querySelector('button').focus({preventScroll: true});
-  clearTimeout(cfmT); cfmT = setTimeout(closeCfm, 3000);
+  c.innerHTML = `<div class="box"><svg class="ok" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="34"/><path d="M25 41l10 10 20-22"/></svg><h2 id="cfmT">${esc(title)}</h2>${msg ? `<p>${esc(msg)}</p>` : '<p></p>'}<button class="btn" type="button" data-act="cfmClose">${esc(btn)}</button></div>`;
+  c.setAttribute('aria-hidden','false'); c.setAttribute('aria-modal','true'); c.setAttribute('aria-labelledby','cfmT'); c.classList.add('open'); c.querySelector('button').focus({preventScroll:true});
 }
-function closeCfm() { clearTimeout(cfmT); const c = $('#cfm'); if (!c.classList.contains('open')) return; c.classList.remove('open'); c.innerHTML = ''; cfmFocus && cfmFocus.focus && document.body.contains(cfmFocus) && cfmFocus.focus({preventScroll: true}); }
-let lastFocus;
-function sheet(html) { lastFocus = document.activeElement; const s = $('#sheet'); s.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`; s.classList.add('open'); const f = s.querySelector('button,input,select,textarea'); f && f.focus(); }
-function closeSheet() { const s = $('#sheet'); s.classList.remove('open'); s.innerHTML = ''; lastFocus && lastFocus.focus && lastFocus.focus(); }
+function closeCfm() { const c = $('#cfm'); if (!c.classList.contains('open')) return; c.classList.remove('open'); c.setAttribute('aria-hidden','true'); c.removeAttribute('aria-modal'); c.innerHTML = ''; restoreDialogFocus(cfmFocus); cfmFocus=null; }
+function sheet(html) {
+  const dialog=$('#sheet'); if(!dialog.classList.contains('open'))lastFocus=document.activeElement; dialog.innerHTML=`<div class="sheet"><div class="grab"></div>${html}</div>`;
+  const title=dialog.querySelector('.sheet h2, .sheet h3');
+  if(title){title.id='sheetTitle';dialog.setAttribute('aria-labelledby','sheetTitle');dialog.removeAttribute('aria-label');}
+  else{dialog.removeAttribute('aria-labelledby');dialog.setAttribute('aria-label','Janela de diálogo');}
+  dialog.setAttribute('aria-hidden','false');dialog.setAttribute('aria-modal','true');dialog.classList.add('open');
+  const first=dialogFocusables(dialog)[0]; (first||dialog).focus({preventScroll:true});
+}
+function closeSheet() { const dialog=$('#sheet');if(!dialog.classList.contains('open'))return;dialog.classList.remove('open');dialog.setAttribute('aria-hidden','true');dialog.removeAttribute('aria-modal');dialog.innerHTML='';restoreDialogFocus(lastFocus);lastFocus=null; }
 
 /* ---------- componentes ---------- */
 const topBar = (title, opts = {}) => `<header class="top">${opts.back !== false ? `<button class="ib" type="button" data-act="back" aria-label="Voltar">${ic('back')}</button>` : ''}<div class="grow h2">${esc(title || '')}</div>${opts.right || ''}</header>`;
@@ -435,7 +445,7 @@ V.event = p => {
   ${org ? '' : `<div class="pad stack" style="margin-top:16px">
     <div class="row">
       <button class="btn ${saved ? 'dark' : ''}" type="button" data-act="save" data-id="${e.id}" aria-pressed="${saved}">${saved ? ic('check', 20, 3) + 'tô dentro!' : ic('heart', 20) + 'quero ir'}</button>
-      ${e.p ? `<button class="btn cy" type="button" data-act="ticket" data-id="${e.id}">${ic('ticket', 20)}ingresso</button>` : ''}
+      ${e.p ? (()=>{const reservation=ticketFor(e.id);return reservation?`<button class="btn cy" type="button" data-act="viewTicket" data-id="${e.id}">${ic('ticket',20)}ver ingresso</button>`:`<button class="btn cy" type="button" data-act="ticket" data-id="${e.id}">${ic('ticket',20)}ingresso</button>`})() : ''}
     </div>
     ${done ? `<button class="btn ghost" type="button" disabled>${ic('check', 20, 3)}check-in feito</button>` : isToday ? `<button class="btn lime" type="button" data-act="goCheckin" data-id="${e.id}">${ic('camera', 20)}cheguei! fazer check-in</button>` : `<p class="sm mute" style="margin:0;text-align:center">o check-in libera no dia do rolê.</p>`}
   </div>`}
@@ -561,6 +571,7 @@ V.profile = () => {
   <div class="sec stats"><div class="stat"><b>${u.pts}</b><span>saldo</span></div><div class="stat"><b>${u.xp}</b><span>acumulado</span></div><div class="stat"><b>${u.checkins.length}</b><span>check-ins</span></div><div class="stat"><b>${venues.size}</b><span>espaços</span></div></div>
   <div class="sec"><div class="sec-h"><h2 class="h2">conquistas</h2></div><div class="badges">${badges().map(b => `<div class="badge ${b.on ? 'on' : ''}">${ic(b.i, 24)}${b.n}<br><span style="font-weight:500">${b.on ? 'desbloqueada' : b.d}</span></div>`).join('')}</div></div>
   <div class="sec"><div class="sec-h"><h2 class="h2">meus check-ins</h2></div>${u.checkins.length ? `<div class="photos">${u.checkins.slice().reverse().map(c => { const e = ev(c.ev); return `<figure>${c.photoKey ? `<img data-photo-key="${esc(c.photoKey)}" alt="Foto em ${esc(e ? e.t : '')}">` : c.photo ? `<img src="${c.photo}" alt="Foto em ${esc(e ? e.t : '')}">` : `<div style="height:100%;display:grid;place-items:center;color:var(--mute)">${ic('camera', 28)}</div>`}<figcaption>${esc(e ? e.t : 'Evento')} · +${c.pts}</figcaption></figure>`; }).join('')}</div>` : `<div class="empty">${ic('camera', 32)}<p>seus check-ins com foto aparecem aqui.</p><button class="btn sm" type="button" data-tab="checkin">fazer o primeiro check-in</button></div>`}</div>
+  ${u.tickets.length ? `<div class="sec"><div class="sec-h"><h2 class="h2">meus ingressos</h2></div><div class="list">${u.tickets.slice().reverse().map(t=>{const event=ev(t.eventId);return `<div class="rw"><span class="ico" style="background:var(--card2);color:var(--ink)">${ic('ticket',22)}</span><span style="flex:1"><b>${esc(event?.t||'Evento')}</b><br><span class="sm mute">${t.quantity}× · ${esc(t.code)}</span></span><button class="btn sm" type="button" data-act="viewTicket" data-id="${esc(t.eventId)}">ver ingresso</button></div>`}).join('')}</div></div>` : ''}
   ${saved.length ? `<div class="sec"><div class="sec-h"><h2 class="h2">rolês que você vai</h2></div><div class="list">${saved.map(evCard).join('')}</div></div>` : ''}
   <div class="sec menu">
     <button type="button" class="mi" data-act="editInterests">${ic('heart')}editar minha vibe${ic('back', 18)}</button>
@@ -572,7 +583,7 @@ V.profile = () => {
 
 let PD = null;
 const pdFrom = u => ({name: u.name, handle: u.handle, pron: u.pron, bio: u.bio, photo: u.photo, color: u.color, cover: u.cover, insta: u.insta, showRank: u.showRank !== false, region: u.region, bairro: u.bairro || '', email: u.email});
-function migrateU(u) { if (u.handle == null) Object.assign(u, {handle: slug(u.name), pron: '', bio: '', photo: null, color: '#FF0090', cover: 'pink', insta: '', showRank: true}); }
+function migrateU(u) { u.tickets = Array.isArray(u.tickets) ? u.tickets : []; if (u.handle == null) Object.assign(u, {handle: slug(u.name), pron: '', bio: '', photo: null, color: '#FF0090', cover: 'pink', insta: '', showRank: true}); }
 function previewHTML(d) { return `<div class="prev" id="pfPrev"><div class="cover" style="background-image:${COVERS[d.cover]}"></div><div class="ph-head"><span style="position:relative">${avatar(d, 80, 'avxl')}</span></div><div style="padding:8px 16px 0"><b style="font:800 1.1rem Unbounded,sans-serif">${esc(d.name || 'Seu nome')}</b> ${d.pron ? `<span class="pron">${esc(d.pron)}</span>` : ''}<br><span class="handle">@${esc(d.handle || 'usuario')}</span>${d.bio ? `<p class="bio sm" style="margin-top:6px">${esc(d.bio)}</p>` : ''}</div></div>`; }
 V['edit-profile'] = () => {
   migrateU(S.u); if (!PD) PD = pdFrom(S.u); const d = PD;
@@ -698,7 +709,7 @@ V['org-account'] = () => { const o = S.o; return `${topBar('dados da conta')}<fo
 /* ---------- ações ---------- */
 const randomId = () => { const bytes=new Uint8Array(16); if(globalThis.crypto?.getRandomValues) crypto.getRandomValues(bytes); else for(let i=0;i<bytes.length;i++) bytes[i]=Math.floor(Math.random()*256); return [...bytes].map((b,i)=>([4,6,8,10].includes(i)?'-':'')+(i===6?((b&15)|64):i===8?((b&63)|128):b).toString(16).padStart(2,'0')).join(''); };
 const hp = x => { let h = 2166136261; for (const c of 'ocupa:' + x) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
-function newUser(email, name) { return {name: name || 'Você', handle: slug(name || email.split('@')[0]), pron: '', bio: '', photo: null, color: '#FF0090', cover: 'pink', insta: '', showRank: true, email, region: '', bairro: '', music: [], interests: [], access: [], pts: 0, xp: 0, joined: [], saved: [], checkins: [], redeemed: [], quiz: false}; }
+function newUser(email, name) { return {name: name || 'Você', handle: slug(name || email.split('@')[0]), pron: '', bio: '', photo: null, color: '#FF0090', cover: 'pink', insta: '', showRank: true, email, region: '', bairro: '', music: [], interests: [], access: [], pts: 0, xp: 0, joined: [], saved: [], checkins: [], redeemed: [], tickets: [], quiz: false}; }
 function enterUser() { S.role = 'user'; save(); if (!S.u.quiz) tab('quiz', {step: 0}); else tab('events'); }
 function enterOrg() { clearTimeout(window.__dt); NEW=null; migrateOrganizerData(S.o); S.role='org'; S.draft=S.drafts?.[activeOrgId()]||null; NEW=S.draft?structuredClone(S.draft):null; save(); tab('org-events'); }
 function shrink(file) {
@@ -745,9 +756,22 @@ const ACT = {
   invite: el => { const g = allGroups().find(x => x.id === el.dataset.id); const txt = `cola na turma “${g.n}” no ocupa. e bora ocupar curitiba junto!`; sheet(`<h2 class="h2">chamar pra turma</h2><div class="card" style="padding:14px;margin:12px 0">${esc(txt)}</div><button class="btn" type="button" data-act="copy" data-t="${esc(txt)}">${ic('copy', 20)}copiar convite</button><button class="btn ghost" type="button" data-act="close" style="margin-top:10px">fechar</button>`); },
   copy: el => { const t = el.dataset.t; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => { closeSheet(); toast('convite copiado', 'copy', 'cola no zap ou onde quiser.'); }).catch(() => { toast('não rolou copiar sozinho', 'copy', 'seleciona o texto e copia na mão.'); }); },
   close: closeSheet,
-  ticket: el => { const e = ev(el.dataset.id); TK = {id: e.id, q: 1}; drawTicket(); },
+  ticket: el => { const e=ev(el.dataset.id); if(ticketFor(e.id))return openTicket(e.id); TK={id:e.id,q:1};drawTicket(); },
+  viewTicket: el => openTicket(el.dataset.id),
   tq: el => { TK.q = Math.max(1, Math.min(6, TK.q + Number(el.dataset.v))); drawTicket(); },
-  tkok: () => { if(ticketBusy)return; ticketBusy=true; const e = ev(TK.id), c = 'TK-' + Math.random().toString(36).slice(2, 7).toUpperCase(); if (!isSaved(e.id)) S.u.saved.push(e.id); if(!save()){ticketBusy=false;return;} ticketBusy=false; sheet(`<div style="text-align:center"><div class="burst" style="font-size:2.4rem">${ic('ticket', 54, 1.8)}</div><h2 class="h2" style="margin:8px 0">ingresso garantido!</h2><p class="mute">${TK.q}× ${esc(e.t)}<br>paga na bilheteria e mostra o código.</p></div><div class="voucher"><span class="sm">código da reserva</span><b>${c}</b><span class="sm mute">${dFull(e.date)} · ${esc(e.h)}</span></div><button class="btn" type="button" data-act="closeR" style="margin-top:14px">fechou</button>`); },
+  tkok: () => {
+    if(ticketBusy)return; ticketBusy=true;
+    const event=ev(TK.id), user=S.u, existing=ticketFor(event.id);
+    if(existing){ticketBusy=false;return openTicket(event.id);}
+    const previous=structuredClone(user), reservation={eventId:event.id,quantity:TK.q,code:'TK-'+Math.random().toString(36).slice(2,7).toUpperCase(),createdAt:Date.now()};
+    user.tickets=user.tickets||[];user.tickets.push(reservation);
+    if(!isSaved(event.id))user.saved.push(event.id);
+    if(!save()){
+      Object.assign(user,previous);user.tickets=previous.tickets||[];S.u=user;if(user.email)S.users[user.email]=user;
+      ticketBusy=false;$('#ticketErr').textContent='Não foi possível salvar a reserva. Nenhuma confirmação foi emitida; tente novamente.';return;
+    }
+    ticketBusy=false;const actionButton=view.querySelector(`[data-act="ticket"][data-id="${CSS.escape(event.id)}"]`);if(actionButton){actionButton.dataset.act='viewTicket';actionButton.innerHTML=`${ic('ticket',20)}ver ingresso`;}openTicket(event.id);
+  },
   closeR: () => { closeSheet(); render(); },
   goCheckin: el => { CK = {ev: el.dataset.id, photo: CK.photo, code: CK.code || $('#ckCode')?.value || ''}; tab('checkin', {id: el.dataset.id}); },
   ckev: el => { CK.ev = el.dataset.id; CK.code=''; R.p = {}; const sy = view.scrollTop; render(); view.scrollTop = sy; },
@@ -807,7 +831,7 @@ const ACT = {
   ncancel: () => { clearTimeout(window.__dt); NEW = null; writeDraft(null); save(); back(); toast('edição cancelada', 'x', 'nada mudou.'); }
 };
 let TK = {id: null, q: 1};
-function drawTicket() { const e = ev(TK.id); sheet(`<h2 class="h2">garantir ingresso</h2><p class="mute" style="margin:6px 0 14px">${esc(e.t)} · ${dLabel(e.date)} ${esc(e.h)}</p><div class="row" style="justify-content:space-between" role="group" aria-label="Quantidade"><button class="ib" type="button" data-act="tq" data-v="-1" aria-label="Menos um">−</button><b style="font:800 1.6rem Unbounded" aria-live="polite">${TK.q}</b><button class="ib" type="button" data-act="tq" data-v="1" aria-label="Mais um">${ic('plus', 18)}</button></div><div class="row" style="justify-content:space-between;margin:16px 0"><span class="mute">total (inteira)</span><b style="font-size:1.2rem">${money(e.p * TK.q)}</b></div><button class="btn" type="button" data-act="tkok">reservar</button><p class="note" style="padding:10px 0 0">reserva simulada: paga na bilheteria.</p>`); }
+function drawTicket() { const e = ev(TK.id); sheet(`<h2 class="h2">garantir ingresso</h2><p class="mute" style="margin:6px 0 14px">${esc(e.t)} · ${dLabel(e.date)} ${esc(e.h)}</p><div class="row" style="justify-content:space-between" role="group" aria-label="Quantidade"><button class="ib" type="button" data-act="tq" data-v="-1" aria-label="Menos um">−</button><b style="font:800 1.6rem Unbounded" aria-live="polite">${TK.q}</b><button class="ib" type="button" data-act="tq" data-v="1" aria-label="Mais um">${ic('plus', 18)}</button></div><div class="row" style="justify-content:space-between;margin:16px 0"><span class="mute">total (inteira)</span><b style="font-size:1.2rem">${money(e.p * TK.q)}</b></div><p class="err" id="ticketErr" role="alert"></p><button class="btn" type="button" data-act="tkok">reservar</button><p class="note" style="padding:10px 0 0">reserva simulada: paga na bilheteria.</p>`); }
 function rerenderKeep() { const sy = view.scrollTop; render(); view.scrollTop = sy; }
 function syncPD() { const f = document.querySelector('[data-form=profile]'); if (!f || !PD) return; f.querySelectorAll('[data-pf]').forEach(i => { PD[i.dataset.pf] = i.value; }); }
 function saveDraft() { if (NEW && S.role==='org') { syncNew(); writeDraft(NEW); save(); } }
@@ -842,12 +866,21 @@ const FORMS = {
   orgacc: f => { const name = f.name.value.trim(), email = f.email.value.trim(), err = $('#oaErr'); if (!name) { err.textContent = 'fala o nome.'; f.name.focus(); return; } if (!/^\S+@\S+\.\S+$/.test(email)) { err.textContent = 'esse e-mail tá estranho. confere aí.'; f.email.focus(); return; } if (email !== S.o.email && S.orgs[email] && S.orgs[email] !== S.o) { err.textContent = 'esse e-mail já é de outra conta.'; return; } const oldE = S.o.email; S.o.id=S.o.id||randomId(); Object.assign(S.o, {name, email, about: f.about.value.trim(), insta: f.insta.value.trim().replace(/^@/, '')}); if (oldE !== email) { delete S.orgs[oldE]; S.orgs[email] = S.o; } save(); back(); confirmBox('dados salvos', 'sua conta de organizador(a) tá atualizada.', 'fechou'); },
   profile: f => {
     syncPD(); const d = PD, err = $('#pfErr');
-    d.name = d.name.trim(); d.handle = d.handle.trim().replace(/^@/, ''); d.insta = d.insta.trim().replace(/^@/, ''); d.bio = d.bio.trim(); d.bairro = d.bairro.trim(); d.email = d.email.trim();
+    d.name = d.name.trim(); d.handle = d.handle.trim().replace(/^@/, ''); d.insta = d.insta.trim().replace(/^@/, ''); d.bio = d.bio.trim(); d.bairro = d.bairro.trim(); d.email = d.email.trim() || S.u.email;
     if (!d.name) { err.textContent = 'o nome não pode ficar vazio.'; f.name.focus(); return; }
     if (!/^[a-z0-9_]{3,20}$/.test(d.handle)) { err.textContent = 'o nome de usuário precisa ter de 3 a 20 letras minúsculas, números ou _.'; f.handle.focus(); return; }
     if (d.email && !/^\S+@\S+\.\S+$/.test(d.email)) { err.textContent = 'esse e-mail tá estranho. confere aí.'; f.email.focus(); return; }
     const oldE = S.u.email; if (d.email && d.email !== oldE && S.users[d.email] && S.users[d.email] !== S.u) { err.textContent = 'esse e-mail já é de outra conta.'; f.email.focus(); return; }
-    Object.assign(S.u, d); if (S.u.email !== oldE) { delete S.users[oldE]; S.users[S.u.email] = S.u; } PD = null; save(); back(); confirmBox('perfil salvo', 'ficou a sua cara. já aparece no ranking e nas turmas.', 'fechou');
+    const user=S.u, previous=structuredClone(user), newEmail=d.email || oldE;
+    Object.assign(user, d);
+    if (newEmail !== oldE) { delete S.users[oldE]; S.users[newEmail]=user; }
+    if (!save()) {
+      if (newEmail !== oldE && S.users[newEmail] === user) delete S.users[newEmail];
+      Object.assign(user, previous); S.u=user; S.users[oldE]=user; PD=d;
+      err.textContent='Não foi possível salvar seu perfil. Suas alterações continuam no formulário; tente novamente.';
+      return;
+    }
+    PD = null; back(); confirmBox('perfil salvo', 'ficou a sua cara. já aparece no ranking e nas turmas.', 'fechou');
   },
   post: f => { const t = f.querySelector('input').value.trim(); if (!t) return; const id = f.dataset.id; (S.posts[id] = S.posts[id] || []).push({a: S.u.name, t, me: true}); save(); const sy = view.scrollTop; render(); view.scrollTop = sy + 80; toast('mensagem no mural', 'send', 'a turma toda já pode ver.'); },
   group: f => { const n = f.n.value.trim(); if (!n) { $('#gErr').textContent = 'dá um nome pra turma.'; return; } const id = 'ug' + Date.now(); S.myGroups.push({id, n, tags: [f.cat.value], m: 0, cat: f.cat.value, desc: f.d.value.trim() || 'Grupo criado por ' + S.u.name}); S.u.joined.push(id); save(); closeSheet(); go('group', {id}); confirmBox('turma criada', `“${n}” tá no ar. chama a galera!`, 'bora'); },
@@ -893,7 +926,11 @@ app.addEventListener('input', e => {
   if (e.target.dataset && e.target.dataset.pf && PD) { if (e.target.name === 'handle') e.target.value = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''); PD[e.target.dataset.pf] = e.target.value; const w = $('#pfPrevWrap'); if (w) w.innerHTML = previewHTML(PD); if (e.target.name === 'bio') $('#bioCount').textContent = e.target.value.length + '/120'; }
   if (e.target.id === 'ckCode') { e.target.value = e.target.value.replace(/\D/g, '').slice(0, 4); CK.code=e.target.value; $('#ckErr').textContent = ''; }
 });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('#cfm').classList.contains('open')) closeCfm(); else if ($('#sheet').classList.contains('open')) closeSheet(); } });
+document.addEventListener('keydown', e => {
+  const cfm=$('#cfm'), sheetDialog=$('#sheet'), dialog=cfm.classList.contains('open')?cfm:sheetDialog.classList.contains('open')?sheetDialog:null;
+  if(e.key==='Escape'){if(cfm.classList.contains('open'))closeCfm();else if(sheetDialog.classList.contains('open'))closeSheet();return;}
+  if(e.key==='Tab'&&dialog){const items=dialogFocusables(dialog);if(!items.length){e.preventDefault();dialog.focus();return;}const first=items[0],last=items[items.length-1];if(e.shiftKey&&(document.activeElement===first||!dialog.contains(document.activeElement))){e.preventDefault();last.focus();}else if(!e.shiftKey&&(document.activeElement===last||!dialog.contains(document.activeElement))){e.preventDefault();first.focus();}}
+});
 $('#cfm').addEventListener('click', e => { if (e.target.id === 'cfm') closeCfm(); });
 ['#photoIn', '#photoGal'].forEach(id => $(id).addEventListener('change', async e => { const f = e.target.files && e.target.files[0]; if (!f) return; try { CK.photo = await shrink(f); CK.code=$('#ckCode')?.value||CK.code||''; const sy = view.scrollTop; render(); view.scrollTop = sy; toast('foto na mão!', 'camera', 'agora é só digitar o código do pico.'); } catch (x) { toast('não rolou abrir essa imagem', 'x', 'tenta outra foto.'); } e.target.value = ''; }));
 $('#resetSide').addEventListener('click', () => ACT.reset());
