@@ -563,7 +563,6 @@ V.profile = () => {
   <div class="sec"><div class="sec-h"><h2 class="h2">meus check-ins</h2></div>${u.checkins.length ? `<div class="photos">${u.checkins.slice().reverse().map(c => { const e = ev(c.ev); return `<figure>${c.photoKey ? `<img data-photo-key="${esc(c.photoKey)}" alt="Foto em ${esc(e ? e.t : '')}">` : c.photo ? `<img src="${c.photo}" alt="Foto em ${esc(e ? e.t : '')}">` : `<div style="height:100%;display:grid;place-items:center;color:var(--mute)">${ic('camera', 28)}</div>`}<figcaption>${esc(e ? e.t : 'Evento')} · +${c.pts}</figcaption></figure>`; }).join('')}</div>` : `<div class="empty">${ic('camera', 32)}<p>seus check-ins com foto aparecem aqui.</p><button class="btn sm" type="button" data-tab="checkin">fazer o primeiro check-in</button></div>`}</div>
   ${saved.length ? `<div class="sec"><div class="sec-h"><h2 class="h2">rolês que você vai</h2></div><div class="list">${saved.map(evCard).join('')}</div></div>` : ''}
   <div class="sec menu">
-    <button type="button" class="mi" data-go="edit-profile">${ic('user')}personalizar perfil${ic('back', 18)}</button>
     <button type="button" class="mi" data-act="editInterests">${ic('heart')}editar minha vibe${ic('back', 18)}</button>
     <button type="button" class="mi" data-go="access">${ic('access')}acessibilidade e aparência${ic('back', 18)}</button>
     <button type="button" class="mi" data-act="switchOrg">${ic('mic')}sou organizador(a) de rolê${ic('back', 18)}</button>
@@ -625,7 +624,6 @@ V['org-events'] = () => {
   return `<header class="top"><div class="grow">${logo()}</div><span class="pill">${ic('mic', 16)}organizador</span></header>
   <div class="pad"><p class="mute" style="margin:0 0 2px;font-weight:700">${esc(S.o.name)}</p><h1 class="h1">meus rolês</h1></div>
   <div class="sec kpis"><div class="kpi" style="background:#FF0090"><b>${sum('views')}</b><span>visualizações</span></div><div class="kpi" style="background:#00F5FF"><b>${sum('go')}</b><span>vão colar</span></div><div class="kpi" style="background:#D4FF00"><b>${sum('checkins')}</b><span>check-ins</span></div></div>
-  <div class="pad" style="margin-top:16px"><button class="btn" type="button" data-tab="org-new">${ic('plus', 20, 2.5)}bota um rolê novo no ar</button></div>
   <div class="sec list">${l.map(e => { const c = CATS[e.cat], on = e.active !== false; return `<button type="button" class="ev" data-go="org-event" data-id="${e.id}"><span class="tile" style="background:${c.c}">${ic(c.i, 28)}<span>${c.n}</span></span><span style="flex:1"><span class="b" style="margin:0 0 4px"><span class="status ${on ? 'on' : 'off'}">${on ? ic('play', 11) + 'no ar' : ic('pause', 11) + 'pausado'}</span>${e.boost ? `<span class="mini">${ic('star', 12)}Destaque</span>` : ''}${diffD(e.date) < 0 ? '<span class="mini">já rolou</span>' : ''}</span><span class="t" style="display:block">${esc(e.t)}</span><span class="m" style="display:block">${dLabel(e.date)} · ${esc(e.h)} · ${esc(e.v)}</span><span class="m" style="display:block">${ic('eye', 13)} ${e.views || 0} · ${ic('heart', 13)} ${e.go || 0} · ${ic('camera', 13)} ${e.checkins || 0}</span></span></button>`; }).join('') || '<div class="empty">você ainda não botou nenhum rolê no ar.</div>'}</div>`;
 };
 
@@ -723,7 +721,7 @@ const ACT = {
     else { const a = u[g], i = a.indexOf(v); i < 0 ? a.push(v) : a.splice(i, 1); el.setAttribute('aria-pressed', i < 0); }
     $('#qErr').textContent = ''; save();
   },
-  qback: () => { const st = R.p.step || 0; if (st > 0) R.p = {...R.p, step: st - 1}; else return back(); render(true); },
+  qback: () => { const st = R.p.step || 0; if (R.p.edit && st === 1) return back(); if (st > 0) R.p = {...R.p, step: st - 1}; else return back(); render(true); },
   qnext: () => {
     const st = R.p.step || 0, u = S.u, err = $('#qErr');
     if (st === 0) { const n = $('#qName').value.trim(); if (!n) { err.textContent = 'fala seu nome aí.'; $('#qName').focus(); return; } if (!u.region) { err.textContent = 'escolhe sua região.'; return; } u.name = n; u.bairro = $('#qBairro').value.trim(); }
